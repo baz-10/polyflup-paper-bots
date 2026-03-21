@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "mode": "pilot_micro_live_non_basketball",
+  "base_currency": "AUD",
+  "starting_bankroll": 500,
+  "risk_limits": {
+    "max_risk_per_trade_pct": 1.0,
+    "max_open_exposure_pct": 5.0,
+    "max_daily_drawdown_pct": 3.0,
+    "max_weekly_drawdown_pct": 8.0,
+    "max_consecutive_losses": 4,
+    "max_trades_per_10m": 25,
+    "min_seconds_between_orders": 2
+  },
+  "execution_limits": {
+    "max_slippage_ticks": 2,
+    "cancel_unfilled_after_seconds": 8,
+    "allow_one_reprice": true,
+    "reprice_offset_ticks": 1,
+    "min_liquidity_aud_default": 100
+  },
+  "venue_controls": {
+    "require_2fa": true,
+    "require_same_name_bank_account": true,
+    "withdrawal_test_required": true,
+    "withdrawal_test_amount_aud": 50,
+    "excluded_event_types": ["BASKETBALL"]
+  },
+  "kill_switch": {
+    "enabled": true,
+    "trigger_on_auth_failures": 3,
+    "trigger_on_reject_rate_pct": 20,
+    "trigger_on_reconciliation_mismatch": true
+  },
+  "reporting": {
+    "snapshot_interval_minutes": 10,
+    "daily_report_time_local": "21:00",
+    "timezone": "Australia/Brisbane"
+  }
+}

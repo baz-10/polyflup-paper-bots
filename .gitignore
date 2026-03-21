@@ -1,0 +1,35 @@
+# secrets
+.env
+*.pem
+*.key
+*_wallet.json
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+
+# local data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+logs/
+*.log
+tracker.log
+run.log
+arb_output*.txt
+arb_output*.log
+tmp/
+
+# reports/runtime outputs
+last_hourly_report.json
+reports/*latest*.json
+reports/*latest*.md
+
+# OS/editor
+.DS_Store
+.vscode/
+.idea/
