@@ -10,6 +10,11 @@ It replaces `betfair_native_paper.py`, which counted every bet as fully matched 
 **No edge is proven.** The bot tests one idea: back a soccer team when Betfair's price beats the average view of several
 bookmakers by at least 2% after commission. Basketball can't appear, because only soccer is requested.
 
+**First history test (2026-12-30): no support for the idea.** 3,599 matches gave only 42 bets. They returned +64%, but the
+cautious estimate was -0.5%, and against Betfair's final price they were worth about -3% each after commission. Season
+2026/27 gave no usable matches, because its files had too few of the bookmakers used here. Don't use this strategy with
+real money.
+
 A paper bet counts only if:
 
 - a second price check, 5 seconds later, still shows the price (half the money shown is assumed to be gone)
