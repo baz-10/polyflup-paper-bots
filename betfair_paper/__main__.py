@@ -8,7 +8,7 @@ from pathlib import Path
 
 from betfairlightweight.exceptions import LoginError
 
-from . import backtest, report, store
+from . import backtest, racing, report, store
 from .bot import Bot, resolve
 from .feeds import Betfair, OddsApi, load_env
 
@@ -18,7 +18,7 @@ DATA = ROOT / "data"
 
 def main() -> None:
     ap = argparse.ArgumentParser(prog="betfair_paper", description="Paper-only Betfair bot")
-    ap.add_argument("command", choices=["run", "report", "markets", "download-history", "backtest", "resolve"])
+    ap.add_argument("command", choices=["run", "report", "markets", "download-history", "backtest", "download-racing", "backtest-racing", "resolve"])
     ap.add_argument("--config", type=Path, default=Path(__file__).with_name("config.json"))
     ap.add_argument("--db", type=Path, default=DATA / "betfair_paper.db")
     ap.add_argument("--history", type=Path, default=DATA / "history")
@@ -35,6 +35,10 @@ def main() -> None:
         backtest.download(a.history, a.seasons)
     elif a.command == "backtest":
         print(json.dumps(backtest.run(a.history, cfg), indent=2))
+    elif a.command == "download-racing":
+        print("\n".join(racing.download(DATA / "racing")))
+    elif a.command == "backtest-racing":
+        print(json.dumps(racing.run(DATA / "racing"), indent=2))
     elif a.command == "report":
         r = report.build(store.connect(a.db), cfg, store.config_id(cfg))
         print(json.dumps(r, indent=2) if a.json else report.text(r))

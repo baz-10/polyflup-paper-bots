@@ -15,7 +15,7 @@ from .report import lower_bound
 
 LEAGUES = ["E0", "E1", "D1", "SP1", "I1", "F1"]
 BOOKS = ["PS", "B365", "BW", "WH", "BV", "CL", "LB", "BMGM", "IW", "VC"]
-COMMISSION = 0.05
+COMMISSION = 0.06  # Betfair AU sports rate since March 2025
 
 
 def download(folder: Path, seasons: list[str]) -> None:

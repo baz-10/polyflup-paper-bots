@@ -35,6 +35,7 @@ Setup: put these in `.env` (never in chat or git), then `pip install betfairligh
 | `python -m betfair_paper report` | Shows the verdict |
 | `python -m betfair_paper resolve --ref REF --outcome VOID` | Settles a bet whose result was unclear |
 | `python -m betfair_paper download-history` then `backtest` | Tests the idea on past matches. This can rule it out, not prove it |
+| `python -m betfair_paper download-racing` then `backtest-racing` | Tests 14 fixed racing ideas on Betfair's free AU/NZ results |
 
 The verdict needs 300 settled bets, a profit after commission, and prices that reliably beat Betfair's final pre-match
 price. Changing `config.json` starts a new test, so results from different settings never mix. Loss limits are enforced

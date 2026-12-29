@@ -340,4 +340,4 @@ def test_backtest_reads_csv(tmp_path):
     (tmp_path / "x.csv").write_text("\n".join(",".join(r) for r in [cols, *rows]))
     r = backtest.run(tmp_path, CFG)
     assert (r["matches"], r["bets"]) == (1, 1)
-    assert r["roi_at_listed_price"] == pytest.approx(1.14) and r["roi_at_final_price"] == pytest.approx(1.045)
+    assert r["roi_at_listed_price"] == pytest.approx(1.128) and r["roi_at_final_price"] == pytest.approx(1.034)
