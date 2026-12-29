@@ -15,6 +15,11 @@ cautious estimate was -0.5%, and against Betfair's final price they were worth a
 2026/27 gave no usable matches, because its files had too few of the bookmakers used here. Don't use this strategy with
 real money.
 
+**Racing history test (2026-12-30): nothing holds up.** Fourteen fixed ideas were tested on about 530,000 AU/NZ races from
+2020 to November 2026. None passed the 2020-2025 stage. The best, backing underpriced places in harness racing, made +2.2%
+(cautious estimate -0.4%), then lost 0.9% in 2026. Betfair's published ratings lost 8-10%. Adjusting these rules to fit the
+results would make 2026 useless as a check.
+
 A paper bet counts only if:
 
 - a second price check, 5 seconds later, still shows the price (half the money shown is assumed to be gone)
