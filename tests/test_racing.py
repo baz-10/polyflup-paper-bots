@@ -97,3 +97,12 @@ def test_fair_market_fails_and_generous_market_passes(tmp_path):
     assert r["races_read"] == {"harness 2025": 6000, "harness 2026": 6000}
     world(tmp_path / "b", 1.4)
     assert "harness: back short favourites" in racing.run(tmp_path / "b")["passed_both"]
+
+
+def test_dates_are_day_first_and_checked_against_the_file():
+    f = "ANZ_Greyhounds_2020.zip/ANZ_Greyhounds_2020_02.csv"
+    assert racing.race_date("1/02/2020", f) == "2020-02-01"
+    assert racing.race_date("2020-02-01", f) == "2020-02-01"
+    assert racing.race_date("2/01/2020", f) is None  # month-first would be misread, so it is refused
+    assert racing.race_date("31/02/2020", f) is None
+    assert racing.race_date("rubbish", f) is None

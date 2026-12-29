@@ -16,6 +16,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 from collections import Counter, defaultdict
+from datetime import date
 from math import sqrt
 from pathlib import Path
 from statistics import NormalDist
@@ -84,6 +85,25 @@ def ident(x) -> str:
     s = str(x).strip()
     s = s[2:] if re.fullmatch(r"1\.\d{6,}", s) else s
     return s[:-2] if s.endswith(".0") else s
+
+
+def race_date(text: str, filename: str) -> str | None:
+    """ISO date from 2023-01-31 or Australian 31/01/2023. Must agree with the month in the file name."""
+    s = text.strip()
+    m = re.match(r"(20\d\d)-(\d\d)-(\d\d)(?!\d)", s)
+    if m:
+        y, mo, d = m.groups()
+    else:
+        m = re.match(r"(\d{1,2})/(\d{1,2})/(20\d\d)(?!\d)", s)
+        if not m:
+            return None
+        d, mo, y = m.groups()
+    try:
+        iso = date(int(y), int(mo), int(d)).isoformat()
+    except ValueError:
+        return None
+    named = re.search(r"_(20\d\d)_(\d\d)\D*$", filename)
+    return None if named and iso[:7] != "-".join(named.groups()) else iso
 
 
 def commission(state: str) -> float:
@@ -240,18 +260,18 @@ def run(folder: Path) -> dict:
                 skipped["races duplicated or with a broken row"] += 1
                 continue
             seen.add(market)
-            date = rows[0]["LOCAL_MEETING_DATE"].strip()[:10]
-            if not re.fullmatch(r"20\d\d-\d\d-\d\d", date):
-                skipped["races with an unreadable date"] += 1
+            day = race_date(rows[0]["LOCAL_MEETING_DATE"], name)
+            if not day:
+                skipped[f"races with an unreadable date: {name}"] += 1
                 continue
-            files[f"{code} {date[:4]}"] += 1
-            period = "confirm" if date >= CONFIRM_FROM else "find"
+            files[f"{code} {day[:4]}"] += 1
+            period = "confirm" if day >= CONFIRM_FROM else "find"
             for idea, pnl, risk, n in race_bets(rows, code, ratings, skipped):
-                d = results[period][idea][date]
+                d = results[period][idea][day]
                 d[0] += pnl
                 d[1] += risk
                 d[2] += n
-                y = years[f"{idea} {date[:4]}"]
+                y = years[f"{idea} {day[:4]}"]
                 y[0] += pnl
                 y[1] += risk
     found = {i: summary(results["find"][i], 1 - 0.05 / len(IDEAS)) for i in IDEAS}
