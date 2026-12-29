@@ -2,6 +2,43 @@
 
 Clean local repo containing the PolyFlup paper-trading / research bot scripts, separated from runtime clutter and live-trading state.
 
+## Betfair paper bot (`betfair_paper/`)
+
+Paper only. It has no code to place bets, and every Betfair betting call except the two that read markets is blocked.
+It replaces `betfair_native_paper.py`, which counted every bet as fully matched at the price shown.
+
+**No edge is proven.** The bot tests one idea: back a soccer team when Betfair's price beats the average view of several
+bookmakers by at least 2% after commission. Basketball can't appear, because only soccer is requested.
+
+A paper bet counts only if:
+
+- a second price check, 5 seconds later, still shows the price (half the money shown is assumed to be gone)
+- both checks used live data. A delayed key is fine for practice, but none of its bets count
+- commission for that market is taken off
+
+Setup: put these in `.env` (never in chat or git), then `pip install betfairlightweight`.
+
+    BETFAIR_USERNAME=
+    BETFAIR_PASSWORD=
+    BETFAIR_APP_KEY_LIVE=     # or BETFAIR_APP_KEY_DELAY for practice
+    ODDS_API_KEY=             # the-odds-api.com; settings assume 500 credits a month
+
+| Command | What it does |
+|---|---|
+| `python -m betfair_paper markets` | Lists upcoming matches and whether each competition is covered. Check these names first: they were set without a login |
+| `python -m betfair_paper run` | Runs the bot. Create `data/STOP` to stop new bets |
+| `python -m betfair_paper report` | Shows the verdict |
+| `python -m betfair_paper resolve --ref REF --outcome VOID` | Settles a bet whose result was unclear |
+| `python -m betfair_paper download-history` then `backtest` | Tests the idea on past matches. This can rule it out, not prove it |
+
+The verdict needs 300 settled bets, a profit after commission, and prices that reliably beat Betfair's final pre-match
+price. Changing `config.json` starts a new test, so results from different settings never mix. Loss limits are enforced
+from the bet log and assume every open bet loses.
+
+Each bet stores its order books, delay, bookmaker prices and a `ref`, so a real bet can be compared with it later.
+
+Tests: `python -m pytest tests`
+
 ## What’s in here
 
 - Betfair paper trading runners and settlement scripts
