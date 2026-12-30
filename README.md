@@ -50,6 +50,17 @@ Each bet stores its order books, delay, bookmaker prices and a `ref`, so a real 
 
 Tests: `python -m pytest tests`
 
+## Share and crypto history tests (`share_test/`)
+
+Rules were fixed before results were seen. Returns are in Australian dollars, after trading costs and an estimate of tax.
+
+- **Shares, 1976-2023: none of six strategies beat simply holding.** All earned less after tax. Some trend rules had
+  smaller falls, but not in both halves of the history. 2024 onward is untested, because the bank bill data stops there.
+- **Crypto, 2014-2026: none of ten trend tests passed.** The closest was holding Bitcoin only above its 200-day average:
+  43.0% a year after tax against 42.6% for holding, with a worst fall of 66% against 83%. The lead could be luck.
+
+Run with `python -m share_test download` then `run`, and `python -m share_test.crypto download` then `run`.
+
 ## What’s in here
 
 - Betfair paper trading runners and settlement scripts
