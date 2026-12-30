@@ -59,7 +59,18 @@ Rules were fixed before results were seen. Returns are in Australian dollars, af
 - **Crypto, 2014-2026: none of ten trend tests passed.** The closest was holding Bitcoin only above its 200-day average:
   43.0% a year after tax against 42.6% for holding, with a worst fall of 66% against 83%. The lead could be luck.
 
+The crypto test charged 0.5% a trade. Kraken's entry fee is 0.8% since July 2026, which would probably erase that lead.
+
 Run with `python -m share_test download` then `run`, and `python -m share_test.crypto download` then `run`.
+
+### Bitcoin trend paper bot
+
+`share_test/paper_btc.py` holds pretend Bitcoin only while its last daily close is above its 200-day average, starting
+with a pretend $1,000. Buys and sells use Kraken's live Australian-dollar order book and its 0.8% fee. It has no account,
+keys or order code.
+
+GitHub runs it daily at about 10:20 am Brisbane time once it is on the main branch. Results go to the `paper-log` branch,
+whose README shows the current position beside simply holding. To pause it, disable "Bitcoin paper bot" under Actions.
 
 ## What’s in here
 

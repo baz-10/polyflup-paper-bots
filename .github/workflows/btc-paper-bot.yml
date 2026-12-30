@@ -1,0 +1,35 @@
+name: Bitcoin paper bot
+# Pretend trades only. Runs daily once this file is on the main branch.
+on:
+  schedule:
+    - cron: "20 0 * * *"   # 10:20 am in Brisbane, after the UTC day closes
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: btc-paper-bot
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open the log branch
+        run: |
+          if git fetch origin paper-log; then
+            git worktree add -B paper-log ../log FETCH_HEAD
+          else
+            git worktree add --detach ../log
+            cd ../log
+            git checkout --orphan paper-log
+            git rm -rfq .
+          fi
+      - name: Check once
+        run: python3 -m share_test.paper_btc ../log
+      - name: Save the log
+        run: |
+          cd ../log
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add btc.csv README.md
+          git diff --cached --quiet || git commit -m "Paper check $(date -u +%F)"
+          git push origin HEAD:paper-log

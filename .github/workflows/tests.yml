@@ -1,0 +1,14 @@
+name: Tests
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m venv .venv && .venv/bin/pip install -q betfairlightweight pytest
+      - run: .venv/bin/python -m pytest -q tests
+      - name: Bitcoin paper bot against live prices, saving nothing
+        run: .venv/bin/python -m share_test.paper_btc --dry-run
