@@ -237,14 +237,14 @@ def stats(r: list[float], cash: list[float]) -> dict:
             "return_per_risk": round(mean(extra) / stdev(extra) * sqrt(12), 2) if stdev(extra) else None}
 
 
-def cautious_gap(a: list[float], b: list[float], confidence: float, n=5000, block=12, seed=1) -> float:
+def cautious_gap(a: list[float], b: list[float], confidence: float, n=5000, block=12, seed=1, per_year=12) -> float:
     """Low-side estimate of yearly outperformance, resampling whole years to keep trends intact."""
     d = [log(1 + x) - log(1 + y) for x, y in zip(a, b)]
     rng, size = random.Random(seed), len(d)
     sums = [sum(d[i:i + block]) if i + block <= size else sum(d[i:]) + sum(d[:i + block - size]) for i in range(size)]
     k = size // block
     means = sorted(sum(rng.choice(sums) for _ in range(k)) / (k * block) for _ in range(n))
-    return means[int((1 - confidence) * n)] * 12
+    return means[int((1 - confidence) * n)] * per_year
 
 
 def run(months, returns, money: float) -> dict:
