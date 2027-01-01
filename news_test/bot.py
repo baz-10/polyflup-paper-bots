@@ -3,6 +3,7 @@
     python -m news_test.bot nightly LOG_FOLDER            settle finished trades, then collect tonight's filings
     python -m news_test.bot score LOG_FOLDER DATE SCORES  save scores ({"filing number": [score, "reason"], ...})
     python -m news_test.bot check-sec                     read a few real filings and print them, saving nothing
+    python -m news_test.bot check-prices                  read a few real prices, saving nothing
 
 It has no order code. Prices need a free Alpaca paper-only key in ALPACA_KEY_ID and ALPACA_SECRET_KEY,
 and the US regulator needs a contact name and email in SEC_USER_AGENT.
@@ -406,6 +407,15 @@ def main(args: list[str]) -> None:
             if not got:
                 raise SystemExit(f"{ticker}: no press release found in {releases[0][0]}")
             print(ticker, releases[0], "| accepted", got[0], "|", got[1][:200].replace("\n", " "))
+        return
+    if args == ["check-prices"]:
+        prices = Prices()
+        days = sorted(prices.daily(["SPY"], now.date() - timedelta(days=14), now - timedelta(minutes=20))["SPY"])
+        days = [d for d in days if ten_am(d) <= now - timedelta(minutes=20)]
+        for ticker in ("IWM", "KO"):
+            if not prices.quote(ticker, ten_am(days[-1])) or share_split(ticker, days[0], days[-1], now, prices) != 1:
+                raise SystemExit(f"{ticker}: prices for {days[-1]} don't look right")
+        print("prices work, latest day", days[-1])
         return
     if len(args) == 2 and args[0] == "nightly":
         folder, prices = Path(args[1]), Prices()

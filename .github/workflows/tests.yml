@@ -21,3 +21,13 @@ jobs:
           else
             .venv/bin/python -m news_test.bot check-sec
           fi
+      - name: News paper test against real prices, saving nothing
+        env:
+          ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+        run: |
+          if [ -z "$ALPACA_KEY_ID" ]; then
+            echo "::warning::Real prices were not checked, because the Alpaca secrets are not set"
+          else
+            .venv/bin/python -m news_test.bot check-prices
+          fi
