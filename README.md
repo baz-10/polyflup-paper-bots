@@ -72,6 +72,15 @@ keys or order code.
 GitHub runs it daily at about 10:20 am Brisbane time once it is on the main branch. Results go to the `paper-log` branch,
 whose README shows the current position beside simply holding. To pause it, disable "Bitcoin paper bot" under Actions.
 
+## US company news paper test (`news_test/`)
+
+Tests whether AI, reading small US companies' evening announcements, can pick shares that beat the market after costs.
+Pretend trades only, with no order code. The rules and the pass mark were fixed first: see `news_test/RULES.md`.
+
+GitHub collects filings and works out finished trades each night, and Claude scores the filings before the market opens.
+Results go to the `news-log` branch. It needs a free Alpaca paper-only key saved as the repository secrets
+`ALPACA_KEY_ID` and `ALPACA_SECRET_KEY`. To pause it, disable "US news paper test" under Actions.
+
 ## What’s in here
 
 - Betfair paper trading runners and settlement scripts
