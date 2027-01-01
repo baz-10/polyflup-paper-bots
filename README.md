@@ -78,8 +78,9 @@ Tests whether AI, reading small US companies' evening announcements, can pick sh
 Pretend trades only, with no order code. The rules and the pass mark were fixed first: see `news_test/RULES.md`.
 
 GitHub collects filings and works out finished trades each night, and Claude scores the filings before the market opens.
-Results go to the `news-log` branch. It needs a free Alpaca paper-only key saved as the repository secrets
-`ALPACA_KEY_ID` and `ALPACA_SECRET_KEY`. To pause it, disable "US news paper test" under Actions.
+Results go to the `news-log` branch. It needs three repository secrets: `ALPACA_KEY_ID` and
+`ALPACA_SECRET_KEY` from a free Alpaca paper-only account, and `SEC_USER_AGENT`, a contact name and email that the US
+regulator requires from scripts. To pause it, disable "US news paper test" under Actions.
 
 ## What’s in here
 

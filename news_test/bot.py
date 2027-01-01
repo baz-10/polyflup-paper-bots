@@ -4,7 +4,8 @@
     python -m news_test.bot score LOG_FOLDER DATE SCORES  save scores ({"filing number": [score, "reason"], ...})
     python -m news_test.bot check-sec                     read a few real filings and print them, saving nothing
 
-It has no order code. Prices need a free Alpaca paper-only key in ALPACA_KEY_ID and ALPACA_SECRET_KEY.
+It has no order code. Prices need a free Alpaca paper-only key in ALPACA_KEY_ID and ALPACA_SECRET_KEY,
+and the US regulator needs a contact name and email in SEC_USER_AGENT.
 Only percentages are logged, never the prices themselves, because the log is public.
 """
 from __future__ import annotations
@@ -55,7 +56,10 @@ def fetch(url: str, headers: dict, limit: int | None = None) -> bytes:
 class Sec:
     """The US regulator's public filings. Its limit is 10 requests a second; this stays near 5."""
     def __init__(self):
-        self.headers = {"User-Agent": os.environ.get("SEC_USER_AGENT") or "paper-news-test/1.0 (personal research)"}
+        contact = os.environ.get("SEC_USER_AGENT")
+        if not contact:
+            raise SystemExit("SEC_USER_AGENT is not set. The regulator refuses scripts that don't give a name and email")
+        self.headers = {"User-Agent": contact}
         self.last = 0.0
 
     def get(self, url: str, limit: int | None = None) -> bytes:

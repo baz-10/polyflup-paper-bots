@@ -13,4 +13,11 @@ jobs:
       - name: Bitcoin paper bot against live prices, saving nothing
         run: .venv/bin/python -m share_test.paper_btc --dry-run
       - name: News paper test against real filings, saving nothing
-        run: .venv/bin/python -m news_test.bot check-sec
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          if [ -z "$SEC_USER_AGENT" ]; then
+            echo "::warning::Real filings were not checked, because the SEC_USER_AGENT secret is not set"
+          else
+            .venv/bin/python -m news_test.bot check-sec
+          fi
