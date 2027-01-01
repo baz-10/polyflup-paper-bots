@@ -74,8 +74,8 @@ whose README shows the current position beside simply holding. To pause it, disa
 
 ## US company news paper test (`news_test/`)
 
-Tests whether AI, reading small US companies' evening announcements, can pick shares that beat the market after costs.
-Pretend trades only, with no order code. The rules and the pass mark were fixed first: see `news_test/RULES.md`.
+Tests whether AI, reading small US companies' evening announcements, can pick shares to buy, and
+poor ones to short, that beat the market after costs. Pretend trades only, with no order code. The rules and the pass mark were fixed first: see `news_test/RULES.md`.
 
 GitHub collects filings and works out finished trades each night, and Claude scores the filings before the market opens.
 Results go to the `news-log` branch. It needs three repository secrets: `ALPACA_KEY_ID` and

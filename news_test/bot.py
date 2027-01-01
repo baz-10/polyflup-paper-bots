@@ -30,11 +30,16 @@ from zoneinfo import ZoneInfo
 NY = ZoneInfo("America/New_York")
 MIN_PRICE, MIN_TRADED, MAX_TRADED = 2.0, 1e6, 25e6
 MAX_FILINGS, MAX_CHARS = 30, 6000
-MIN_SCORE, MAX_BUYS = 60, 3
+MIN_SCORE, MAX_TRADES = 60, 3  # each side: buys at 60 or more, shorts at -60 or less
 STAKE, FEE, SLIP, MAX_SPREAD = 650.0, 1.0, 0.0005, 0.015
+LEFT_OUT = ("scored too late", "no price to trade at", "gap too wide", "short sale restricted")
+BORROW_COST = 0.10  # a year, for shares that are easy to borrow
 HOLD_DAYS, EXIT_TRIES = 5, 10
-NEED_BUYS, NEED_EVENINGS, TIME_LIMIT = 150, 60, timedelta(days=274)
-FIELDS = ["evening", "filing", "ticker", "score", "buy", "status", "net_pct", "iwm_pct", "excess_pct", "spread_pct"]
+NEED_TRADES, NEED_EVENINGS, NEED_T, TIME_LIMIT = 150, 60, 2.3, timedelta(days=274)
+# move_pct is the share's own move against IWM before costs. excess_pct is the trade's result against the same
+# trade in IWM, after costs. Filings that weren't traded only have a move.
+FIELDS = ["evening", "filing", "ticker", "score", "side", "status", "move_pct", "net_pct", "iwm_pct", "excess_pct",
+          "spread_pct"]
 
 
 # ---- fetching ----
@@ -119,6 +124,26 @@ class Prices:
                 out[symbol] = {parse_time(b["t"]).astimezone(NY).date(): b for b in bars}
         return out
 
+    def easy_to_borrow(self) -> set[str]:
+        """Shares a broker has on hand to lend to short sellers today."""
+        url = "https://paper-api.alpaca.markets/v2/assets?status=active&asset_class=us_equity"
+        return {a["symbol"] for a in json.loads(fetch(url, self.headers))
+                if a["shortable"] and a.get("borrow_status") == "easy_to_borrow"}
+
+    def short_restricted(self, symbol: str, day: date) -> bool:
+        """True if US rules stop a normal short sale at 10 am: the share fell 10% from its last close, that morning or
+        the trading day before."""
+        params = {"symbols": symbol, "adjustment": "split", "limit": 10000}
+        open_at = ten_am(day) - timedelta(minutes=30)
+        daily = self.get("bars", timeframe="1Day", start=(day - timedelta(days=12)).isoformat(),
+                         end=stamp(open_at - timedelta(hours=10)), **params).get(symbol, [])
+        morning = self.get("bars", timeframe="1Min", start=stamp(open_at),
+                           end=stamp(ten_am(day) - timedelta(minutes=1)), **params).get(symbol, [])
+        if len(daily) < 2:
+            return True
+        return (daily[-1]["l"] <= 0.9 * daily[-2]["c"]
+                or min((b["l"] for b in morning), default=daily[-1]["c"]) <= 0.9 * daily[-1]["c"])
+
     def quote(self, symbol: str, at: datetime) -> tuple[float, float] | None:
         """Best bid and offer across exchanges standing at that moment, or None if there wasn't a two-sided market."""
         rows = self.get("quotes", symbols=symbol, start=stamp(at - timedelta(minutes=30)), end=stamp(at),
@@ -202,6 +227,7 @@ def collect(folder: Path, now: datetime, sec: Sec, prices: Prices) -> str:
     if not small or failed > len(small) * 0.05:
         raise RuntimeError(f"filings could not be read for {failed} of {len(small)} companies, so nothing was collected")
     found.sort(key=lambda f: hashlib.sha256(f[0].encode()).hexdigest())
+    lendable = prices.easy_to_borrow()
     filings = []
     for number, ticker, cik, company in found:
         if len(filings) == MAX_FILINGS:
@@ -209,7 +235,7 @@ def collect(folder: Path, now: datetime, sec: Sec, prices: Prices) -> str:
         got = read_filing(sec.filing(cik, number))
         if got and got[0].date() == evening and 16 <= got[0].hour < 22:
             filings.append({"filing": number, "ticker": ticker, "company": company,
-                            "accepted": got[0].isoformat(), "text": got[1]})
+                            "accepted": got[0].isoformat(), "easy_to_borrow": ticker in lendable, "text": got[1]})
     save(folder / "pending" / name, {"evening": str(evening), "collected_at": stamp(now),
                                      "companies_checked": len(small), "filings": filings})
     return f"{evening}: {len(filings)} filings from {len(small)} small companies"
@@ -234,13 +260,18 @@ def score(folder: Path, evening: str, scores: dict, now: datetime) -> str:
         if type(value) is not int or not -100 <= value <= 100:
             raise SystemExit(f"{f['filing']}: a score must be a whole number from -100 to 100")
         rows.append({"filing": f["filing"], "ticker": f["ticker"], "score": value, "reason": str(reason)[:200]})
-    order = sorted(rows, key=lambda r: (-r["score"], hashlib.sha256(r["filing"].encode()).hexdigest()))
-    buys = {r["filing"] for r in order[:MAX_BUYS] if r["score"] >= MIN_SCORE}
+    lendable = {f["filing"] for f in filings if f["easy_to_borrow"]}
+    tie = lambda r: hashlib.sha256(r["filing"].encode()).hexdigest()
+    best = sorted((r for r in rows if r["score"] >= MIN_SCORE), key=lambda r: (-r["score"], tie(r)))
+    worst = sorted((r for r in rows if r["score"] <= -MIN_SCORE and r["filing"] in lendable),
+                   key=lambda r: (r["score"], tie(r)))
+    sides = {r["filing"]: "buy" for r in best[:MAX_TRADES]} | {r["filing"]: "short" for r in worst[:MAX_TRADES]}
     for r in rows:
-        r["buy"] = r["filing"] in buys
+        r["side"] = sides.get(r["filing"], "none")
     save(folder / "scored" / f"{evening}.json", {"evening": evening, "scored_at": stamp(now), "filings": rows})
     source.unlink()
-    return f"{evening}: scored {len(rows)}, pretend buys: {', '.join(r['ticker'] for r in rows if r['buy']) or 'none'}"
+    names = lambda side: ", ".join(r["ticker"] for r in rows if r["side"] == side) or "none"
+    return f"{evening}: scored {len(rows)}, pretend buys: {names('buy')}, pretend shorts: {names('short')}"
 
 
 # ---- settling ----
@@ -261,7 +292,7 @@ def settle_one(row: dict, scored_at: datetime, days: list[date], now: datetime, 
     ticker, start = row["ticker"], ready[0]
     entry = prices.quote(ticker, ten_am(start))
     if not entry:
-        return {"status": "no price to buy at"}
+        return {"status": "no price to trade at"}
     bid, ask = entry
     spread = (ask - bid) / ((ask + bid) / 2)
     if spread > MAX_SPREAD:
@@ -270,19 +301,33 @@ def settle_one(row: dict, scored_at: datetime, days: list[date], now: datetime, 
     end, leave = next(((d, q) for d in tries if (q := prices.quote(ticker, ten_am(d)))), (None, None))
     if not leave and len(tries) < EXIT_TRIES:
         return None
-    shares = (STAKE - FEE) / (ask * (1 + SLIP))
-    if leave:
-        money = shares * share_split(ticker, start, end, now, prices) * leave[0] * (1 - SLIP) - FEE
-    else:
-        end, money = tries[-1], 0.0
+    if not leave:
+        end = tries[-1]
     fund = [prices.quote("IWM", ten_am(d)) for d in (start, end)]
     if not all(fund):
         raise RuntimeError(f"no IWM price for {start} or {end}")
     iwm = sum(fund[1]) / sum(fund[0]) - 1
-    net = money / STAKE - 1
-    return {"status": "finished" if leave else "no buyers, total loss", "net_pct": round(net * 100, 3),
-            "iwm_pct": round(iwm * 100, 3), "excess_pct": round((net - iwm) * 100, 3),
-            "spread_pct": round(spread * 100, 3)}
+    grown = share_split(ticker, start, end, now, prices) if leave else 0.0
+    out = {"status": "followed only", "iwm_pct": round(iwm * 100, 3), "spread_pct": round(spread * 100, 3)}
+    if leave:
+        out["move_pct"] = round((grown * sum(leave) / sum(entry) - 1 - iwm) * 100, 3)
+    if row["side"] == "none":
+        return out
+    if row["side"] == "short" and prices.short_restricted(ticker, start):
+        return {**out, "status": "short sale restricted"}
+    if not leave:
+        profit = -STAKE  # counted as losing the whole stake, whichever side
+    elif row["side"] == "buy":
+        shares = (STAKE - FEE) / (ask * (1 + SLIP))
+        profit = shares * grown * leave[0] * (1 - SLIP) - FEE - STAKE
+    else:
+        shares = STAKE / (bid * (1 - SLIP))
+        lent = STAKE * BORROW_COST * (end - start).days / 365
+        profit = STAKE - shares * grown * leave[1] * (1 + SLIP) - 2 * FEE - lent
+    net = profit / STAKE
+    same_in_fund = iwm if row["side"] == "buy" else -iwm
+    return {**out, "status": "finished" if leave else "no way out, total loss", "net_pct": round(net * 100, 3),
+            "excess_pct": round((net - same_in_fund) * 100, 3)}
 
 
 def share_split(ticker: str, start: date, end: date, now: datetime, prices: Prices) -> float:
@@ -316,7 +361,7 @@ def settle(folder: Path, now: datetime, prices: Prices) -> int:
             continue
         if result:
             new.append({**dict.fromkeys(FIELDS, ""), "evening": batch["evening"], "filing": f["filing"],
-                        "ticker": f["ticker"], "score": f["score"], "buy": "yes" if f["buy"] else "no", **result})
+                        "ticker": f["ticker"], "score": f["score"], "side": f["side"], **result})
     if new:
         folder.mkdir(parents=True, exist_ok=True)
         with open(log, "a", newline="", encoding="utf-8") as out:
@@ -343,12 +388,12 @@ def t_score(values: list[float]) -> float:
     return statistics.mean(values) / (spread / len(values) ** 0.5)
 
 
-def verdict(results: list[dict], evenings: list[str], today: date) -> str:
+def verdict(results: list[dict], evenings: list[str], today: date, side: str) -> str:
     """Judged once, on the trades up to the first evening that meets both minimums, whatever happens later."""
-    buys = sorted((r for r in results if r["buy"] == "yes" and r["excess_pct"] != ""), key=lambda r: r["evening"])
+    trades = sorted((r for r in results if r["side"] == side and r["excess_pct"] != ""), key=lambda r: r["evening"])
     for evening in sorted(evenings):
-        group = [r for r in buys if r["evening"] <= evening]
-        if len(group) >= NEED_BUYS and sum(e <= evening for e in evenings) >= NEED_EVENINGS:
+        group = [r for r in trades if r["evening"] <= evening]
+        if len(group) >= NEED_TRADES and sum(e <= evening for e in evenings) >= NEED_EVENINGS:
             if date.fromisoformat(evening) - date.fromisoformat(min(evenings)) > TIME_LIMIT:
                 break
             excess = [float(r["excess_pct"]) for r in group]
@@ -357,39 +402,42 @@ def verdict(results: list[dict], evenings: list[str], today: date) -> str:
                 weeks.setdefault(date.fromisoformat(r["evening"]).isocalendar()[:2], []).append(x)
             t = t_score([statistics.mean(w) for w in weeks.values()])
             without_best = statistics.mean(sorted(excess)[:-3])
-            passed = statistics.mean(excess) > 0 and t >= 2 and without_best > 0
-            return (f"**{'PASSED' if passed else 'FAILED'}** on {len(group)} buys: {statistics.mean(excess):+.2f}% a trade "
+            passed = statistics.mean(excess) > 0 and t >= NEED_T and without_best > 0
+            return (f"**{'PASSED' if passed else 'FAILED'}** on {len(group)} {side}s: {statistics.mean(excess):+.2f}% a trade "
                     f"against IWM, t-score {t:.1f}, {without_best:+.2f}% without the three best")
     if evenings and today - date.fromisoformat(min(evenings)) > TIME_LIMIT + timedelta(days=30):
         return "**Ended without a pass:** not enough trades in nine months"
-    return f"too early to say ({len(buys)} of {NEED_BUYS} finished buys, {len(evenings)} of {NEED_EVENINGS} finished evenings)"
+    return f"too early to say ({len(trades)} of {NEED_TRADES} finished {side}s, {len(evenings)} of {NEED_EVENINGS} finished evenings)"
 
 
 def status(folder: Path, today: date) -> str:
     results = read_results(folder)
     scored = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted((folder / "scored").glob("*.json"))}
     priced = [r for r in results if r["excess_pct"] != ""]
-    buys = [r for r in priced if r["buy"] == "yes"]
     done = {r["filing"] for r in results}
-    running = [(e, f["ticker"], f["score"]) for e, b in scored.items() for f in b["filings"]
-               if f["buy"] and f["filing"] not in done]
+    running = [(e, f["ticker"], f["side"], f["score"]) for e, b in scored.items() for f in b["filings"]
+               if f["side"] != "none" and f["filing"] not in done]
     settled = [e for e, b in scored.items() if all(f["filing"] in done for f in b["filings"])]
-    lines = ["# US company news paper test", "", "Pretend money only. Nothing here is a real trade.", "",
-             f"- **Verdict:** {verdict(results, settled, today)}"]
-    if buys:
-        lines += [f"- **Average finished buy:** {statistics.mean(float(r['net_pct']) for r in buys):+.2f}% after costs, "
-                  f"{statistics.mean(float(r['excess_pct']) for r in buys):+.2f}% against the IWM fund",
-                  f"- **Buys that beat IWM:** {sum(float(r['excess_pct']) > 0 for r in buys)} of {len(buys)}"]
-    for label, low, high in (("60 or more", 60, 100), ("1 to 59", 1, 59), ("0 or less", -100, 0)):
-        group = [float(r["excess_pct"]) for r in priced if low <= int(r["score"]) <= high]
+    lines = ["# US company news paper test", "", "Pretend money only. Nothing here is a real trade.", ""]
+    for side in ("buy", "short"):
+        lines.append(f"- **Verdict on {side}s:** {verdict(results, settled, today, side)}")
+        group = [r for r in priced if r["side"] == side]
         if group:
-            lines.append(f"- **All filings scored {label}:** {statistics.mean(group):+.2f}% against IWM ({len(group)})")
-    skipped = len(results) - len(priced)
-    lines += [f"- **Left out:** {skipped} (scored too late, no price, or too wide a gap between bid and offer)", "",
+            excess = [float(r["excess_pct"]) for r in group]
+            lines.append(f"- **Average finished {side}:** {statistics.mean(float(r['net_pct']) for r in group):+.2f}% after "
+                         f"costs, {statistics.mean(excess):+.2f}% against the same trade in the IWM fund. "
+                         f"{sum(x > 0 for x in excess)} of {len(group)} beat it")
+    for label, low, high in (("60 or more", 60, 100), ("-59 to 59", -59, 59), ("-60 or less", -100, -60)):
+        group = [float(r["move_pct"]) for r in results if r["move_pct"] != "" and low <= int(r["score"]) <= high]
+        if group:
+            lines.append(f"- **All shares scored {label}:** moved {statistics.mean(group):+.2f}% against IWM before costs "
+                         f"({len(group)})")
+    skipped = sum(r["status"] in LEFT_OUT for r in results)
+    lines += [f"- **Left out:** {skipped} (scored too late, no price, too wide a gap between bid and offer, or short selling restricted)", "",
               "Averages are after trading costs, and before tax and currency conversion.", ""]
     if running:
-        lines += ["| Evening | Still holding | Score |", "|---|---|---|"]
-        lines += [f"| {e} | {t} | {s} |" for e, t, s in running] + [""]
+        lines += ["| Evening | Still open | Side | Score |", "|---|---|---|---|"]
+        lines += [f"| {e} | {t} | {side} | {s} |" for e, t, side, s in running] + [""]
     return "\n".join(lines)
 
 
@@ -415,7 +463,12 @@ def main(args: list[str]) -> None:
         for ticker in ("IWM", "KO"):
             if not prices.quote(ticker, ten_am(days[-1])) or share_split(ticker, days[0], days[-1], now, prices) != 1:
                 raise SystemExit(f"{ticker}: prices for {days[-1]} don't look right")
-        print("prices work, latest day", days[-1])
+        if not prices.daily(["KO"], days[0], now - timedelta(minutes=20)) or prices.short_restricted("KO", days[-1]):
+            raise SystemExit("the short-selling check doesn't look right")
+        lendable = prices.easy_to_borrow()
+        if "KO" not in lendable:
+            raise SystemExit("the list of shares that can be borrowed doesn't look right")
+        print("prices work, latest day", days[-1], "| easy to borrow:", len(lendable))
         return
     if len(args) == 2 and args[0] == "nightly":
         folder, prices = Path(args[1]), Prices()
