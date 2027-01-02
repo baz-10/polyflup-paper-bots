@@ -12,3 +12,22 @@ jobs:
       - run: .venv/bin/python -m pytest -q tests
       - name: Bitcoin paper bot against live prices, saving nothing
         run: .venv/bin/python -m share_test.paper_btc --dry-run
+      - name: News paper test against real filings, saving nothing
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          if [ -z "$SEC_USER_AGENT" ]; then
+            echo "::warning::Real filings were not checked, because the SEC_USER_AGENT secret is not set"
+          else
+            .venv/bin/python -m news_test.bot check-sec
+          fi
+      - name: News paper test against real prices, saving nothing
+        env:
+          ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+        run: |
+          if [ -z "$ALPACA_KEY_ID" ]; then
+            echo "::warning::Real prices were not checked, because the Alpaca secrets are not set"
+          else
+            .venv/bin/python -m news_test.bot check-prices
+          fi

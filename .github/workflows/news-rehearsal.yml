@@ -1,0 +1,19 @@
+name: News paper test rehearsal
+# One past evening from start to finish with random scores. Saves nothing and trades nothing.
+on:
+  pull_request:
+    paths: ["news_test/**", ".github/workflows/news-rehearsal.yml"]
+permissions:
+  contents: read
+concurrency: news-rehearsal
+jobs:
+  rehearse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: python3 -m news_test.bot rehearse 2026-12-15

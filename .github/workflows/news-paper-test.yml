@@ -1,0 +1,39 @@
+name: US news paper test
+# Pretend trades only. Runs after each US evening once this file is on the main branch and the two secrets exist.
+on:
+  schedule:
+    - cron: "17 3 * * 2-6"   # 1:17 pm in Brisbane, after US filings close for the day. GitHub can run it hours late.
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: news-paper-test
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open the log branch
+        run: |
+          if git fetch origin news-log; then
+            git worktree add -B news-log ../log FETCH_HEAD
+          else
+            git worktree add --detach ../log
+            cd ../log
+            git checkout --orphan news-log
+            git rm -rfq .
+          fi
+      - name: Settle finished trades and collect tonight's filings
+        env:
+          ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: python3 -m news_test.bot nightly ../log
+      - name: Save the log
+        run: |
+          cd ../log
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "Nightly $(date -u +%F)"
+          git push origin HEAD:news-log
