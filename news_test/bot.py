@@ -37,6 +37,8 @@ STAKE, FEE, SLIP, MAX_SPREAD = 650.0, 1.0, 0.0005, 0.015
 LEFT_OUT = ("scored too late", "no price to trade at", "gap too wide", "short sale restricted")
 BORROW_COST = 0.10  # a year, for shares that are easy to borrow
 HOLD_DAYS, EXIT_TRIES = 5, 10
+# The verdict only ever uses results.csv. The next-day file is an early read.
+LOGS = {"results.csv": HOLD_DAYS, "next_day.csv": 1}
 NEED_TRADES, NEED_EVENINGS, NEED_T, TIME_LIMIT = 150, 60, 2.3, timedelta(days=274)
 # move_pct is the share's own move against IWM before costs. excess_pct is the trade's result against the same
 # trade in IWM, after costs. Filings that weren't traded only have a move.
@@ -282,14 +284,15 @@ def ten_am(day: date) -> datetime:
     return datetime(day.year, day.month, day.day, 10, tzinfo=NY)
 
 
-def settle_one(row: dict, scored_at: datetime, days: list[date], now: datetime, prices: Prices) -> dict | None:
+def settle_one(row: dict, scored_at: datetime, days: list[date], now: datetime, prices: Prices,
+               hold: int = HOLD_DAYS) -> dict | None:
     """The finished result for one filing, or None while it's still running. `days` are trading days after the evening."""
     ready = [d for d in days if ten_am(d) <= now - timedelta(minutes=20)]
     if not ready:
         return None
     if scored_at > ten_am(ready[0]) - timedelta(minutes=10):
         return {"status": "scored too late"}
-    if len(ready) <= HOLD_DAYS:
+    if len(ready) <= hold:
         return None
     ticker, start = row["ticker"], ready[0]
     entry = prices.quote(ticker, ten_am(start))
@@ -299,7 +302,7 @@ def settle_one(row: dict, scored_at: datetime, days: list[date], now: datetime, 
     spread = (ask - bid) / ((ask + bid) / 2)
     if spread > MAX_SPREAD:
         return {"status": "gap too wide", "spread_pct": round(spread * 100, 3)}
-    tries = ready[HOLD_DAYS:HOLD_DAYS + EXIT_TRIES]
+    tries = ready[hold:hold + EXIT_TRIES]
     end, leave = next(((d, q) for d in tries if (q := prices.quote(ticker, ten_am(d)))), (None, None))
     if not leave and len(tries) < EXIT_TRIES:
         return None
@@ -341,9 +344,9 @@ def share_split(ticker: str, start: date, end: date, now: datetime, prices: Pric
     return (raw[start]["c"] / adjusted[start]["c"]) / (raw[end]["c"] / adjusted[end]["c"])
 
 
-def settle(folder: Path, now: datetime, prices: Prices) -> int:
-    log = folder / "results.csv"
-    rows = read_results(folder)
+def settle(folder: Path, now: datetime, prices: Prices, name: str = "results.csv") -> int:
+    log = folder / name
+    rows = read_results(folder, name)
     done = {r["filing"] for r in rows}
     waiting = []
     for path in sorted((folder / "scored").glob("*.json")):
@@ -357,7 +360,8 @@ def settle(folder: Path, now: datetime, prices: Prices) -> int:
     for batch, f in waiting:
         evening = date.fromisoformat(batch["evening"])
         try:
-            result = settle_one(f, parse_time(batch["scored_at"]), [d for d in days if d > evening], now, prices)
+            result = settle_one(f, parse_time(batch["scored_at"]), [d for d in days if d > evening], now, prices,
+                                LOGS[name])
         except RuntimeError as e:
             print(f"will retry: {e}")
             continue
@@ -374,8 +378,8 @@ def settle(folder: Path, now: datetime, prices: Prices) -> int:
     return len(new)
 
 
-def read_results(folder: Path) -> list[dict]:
-    log = folder / "results.csv"
+def read_results(folder: Path, name: str = "results.csv") -> list[dict]:
+    log = folder / name
     if not log.exists():
         return []
     with open(log, newline="", encoding="utf-8") as f:
@@ -412,6 +416,16 @@ def verdict(results: list[dict], evenings: list[str], today: date, side: str) ->
     return f"too early to say ({len(trades)} of {NEED_TRADES} finished {side}s, {len(evenings)} of {NEED_EVENINGS} finished evenings)"
 
 
+def moves(results: list[dict]) -> list[str]:
+    lines = []
+    for label, low, high in (("60 or more", 60, 100), ("-59 to 59", -59, 59), ("-60 or less", -100, -60)):
+        group = [float(r["move_pct"]) for r in results if r["move_pct"] != "" and low <= int(r["score"]) <= high]
+        if group:
+            lines.append(f"- **All shares scored {label}:** moved {statistics.mean(group):+.2f}% against IWM before costs "
+                         f"({len(group)})")
+    return lines
+
+
 def status(folder: Path, today: date) -> str:
     results = read_results(folder)
     scored = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted((folder / "scored").glob("*.json"))}
@@ -429,14 +443,20 @@ def status(folder: Path, today: date) -> str:
             lines.append(f"- **Average finished {side}:** {statistics.mean(float(r['net_pct']) for r in group):+.2f}% after "
                          f"costs, {statistics.mean(excess):+.2f}% against the same trade in the IWM fund. "
                          f"{sum(x > 0 for x in excess)} of {len(group)} beat it")
-    for label, low, high in (("60 or more", 60, 100), ("-59 to 59", -59, 59), ("-60 or less", -100, -60)):
-        group = [float(r["move_pct"]) for r in results if r["move_pct"] != "" and low <= int(r["score"]) <= high]
-        if group:
-            lines.append(f"- **All shares scored {label}:** moved {statistics.mean(group):+.2f}% against IWM before costs "
-                         f"({len(group)})")
+    lines += moves(results)
     skipped = sum(r["status"] in LEFT_OUT for r in results)
     lines += [f"- **Left out:** {skipped} (scored too late, no price, too wide a gap between bid and offer, or short selling restricted)", "",
               "Averages are after trading costs, and before tax and currency conversion.", ""]
+    early = read_results(folder, "next_day.csv")
+    if early:
+        lines += ["## Early read: if every trade closed after one trading day", "",
+                  "For interest only. It doesn't count towards the verdict.", ""]
+        for side in ("buy", "short"):
+            group = [r for r in early if r["side"] == side and r["excess_pct"] != ""]
+            if group:
+                lines.append(f"- **Average {side}:** {statistics.mean(float(r['net_pct']) for r in group):+.2f}% after costs, "
+                             f"{statistics.mean(float(r['excess_pct']) for r in group):+.2f}% against IWM ({len(group)})")
+        lines += moves(early) + [""]
     if running:
         lines += ["| Evening | Still open | Side | Score |", "|---|---|---|---|"]
         lines += [f"| {e} | {t} | {side} | {s} |" for e, t, side, s in running] + [""]
@@ -454,8 +474,9 @@ def rehearse(evening: date, now: datetime, sec: Sec, prices: Prices) -> str:
             lines.append(f"{f['accepted']} {f['ticker']} lendable={f['easy_to_borrow']} {len(f['text'])} chars: {opening}")
         scores = {f["filing"]: [int(hashlib.md5(f["filing"].encode()).hexdigest(), 16) % 201 - 100, "random"] for f in filings}
         lines.append(score(folder, str(evening), scores, datetime(evening.year, evening.month, evening.day, 23, 30, tzinfo=NY)))
-        lines.append(f"finished: {settle(folder, now, prices)} of {len(filings)}")
-        lines += [" ".join(f"{k}={v}" for k, v in r.items() if v != "") for r in read_results(folder)]
+        for log in LOGS:
+            lines.append(f"{log}: {settle(folder, now, prices, log)} of {len(filings)} finished")
+            lines += [" ".join(f"{k}={v}" for k, v in r.items() if v != "") for r in read_results(folder, log)]
         return "\n".join(lines + [status(folder, now.date())])
 
 
@@ -493,7 +514,7 @@ def main(args: list[str]) -> None:
         return
     if len(args) == 2 and args[0] == "nightly":
         folder, prices = Path(args[1]), Prices()
-        print("finished:", settle(folder, now, prices))
+        print("finished:", {name: settle(folder, now, prices, name) for name in LOGS})
         print(collect(folder, now, Sec(), prices))
     elif len(args) == 4 and args[0] == "score":
         folder = Path(args[1])

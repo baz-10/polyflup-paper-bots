@@ -32,3 +32,7 @@ average is still above zero without the three best trades. The bar is 2.3, not t
 chances. A side that isn't judged within nine months of the first evening ends without a pass.
 
 Every scored filing is followed, not only the trades, so we can also see whether higher scores did better.
+
+**Early read, not part of the verdict:** every trade is also worked out as if it closed at 10 am one trading day after it
+opened, with the same prices, costs and yardstick. Added at Ben's request on 2 January 2027, before any result. However
+good or bad it looks, it can't make the test pass or fail. A next-day strategy would need its own new test.

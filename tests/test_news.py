@@ -203,3 +203,14 @@ def test_verdict():
     assert "FAILED" in judge(60, lambda i, j: -0.1 * (i % 7))
     assert "FAILED" in judge(60, lambda i, j: 400 if i == 5 else -0.5)           # one lucky day
     assert "PASSED on 180" in judge(80, lambda i, j: (1 + i % 7 * 0.1) if i < 60 else -50).replace("**", "")
+
+
+def test_next_day_result_is_separate(tmp_path):
+    bot.save(tmp_path / "scored/2027-01-04.json", {"evening": "2027-01-04", "scored_at": "2027-01-05T12:00:00Z", "filings": [ROW]})
+    prices = FakePrices({d: (9.99, 10.01) if d == DAYS[0] else (10.99, 11.01) for d in DAYS})
+    after_one_day = datetime(2027, 1, 6, 16, 0, tzinfo=timezone.utc)
+    done = {name: bot.settle(tmp_path, after_one_day, prices, name) for name in bot.LOGS}
+    assert done == {"results.csv": 0, "next_day.csv": 1}
+    assert 9 < float(bot.read_results(tmp_path, "next_day.csv")[0]["net_pct"]) < 10
+    text = bot.status(tmp_path, after_one_day.date())
+    assert "0 of 150 finished buys" in text and "Early read" in text and "| ABC | buy | 80 |" in text
