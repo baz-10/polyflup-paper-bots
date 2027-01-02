@@ -4,6 +4,7 @@
     python -m news_test.bot score LOG_FOLDER DATE SCORES  save scores ({"filing number": [score, "reason"], ...})
     python -m news_test.bot check-sec                     read a few real filings and print them, saving nothing
     python -m news_test.bot check-prices                  read a few real prices, saving nothing
+    python -m news_test.bot rehearse DATE                 run a past evening end to end with random scores, keeping nothing
 
 It has no order code. Prices need a free Alpaca paper-only key in ALPACA_KEY_ID and ALPACA_SECRET_KEY,
 and the US regulator needs a contact name and email in SEC_USER_AGENT.
@@ -19,6 +20,7 @@ import os
 import re
 import statistics
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -441,6 +443,22 @@ def status(folder: Path, today: date) -> str:
     return "\n".join(lines)
 
 
+def rehearse(evening: date, now: datetime, sec: Sec, prices: Prices) -> str:
+    """Checks the plumbing only. The scores come from scrambled filing numbers, so the results mean nothing."""
+    with tempfile.TemporaryDirectory() as name:
+        folder = Path(name)
+        lines = [collect(folder, datetime(evening.year, evening.month, evening.day, 23, tzinfo=NY), sec, prices)]
+        filings = json.loads((folder / "pending" / f"{evening}.json").read_text(encoding="utf-8"))["filings"]
+        for f in filings:
+            opening = f["text"][:90].replace("\n", " ")
+            lines.append(f"{f['accepted']} {f['ticker']} lendable={f['easy_to_borrow']} {len(f['text'])} chars: {opening}")
+        scores = {f["filing"]: [int(hashlib.md5(f["filing"].encode()).hexdigest(), 16) % 201 - 100, "random"] for f in filings}
+        lines.append(score(folder, str(evening), scores, datetime(evening.year, evening.month, evening.day, 23, 30, tzinfo=NY)))
+        lines.append(f"finished: {settle(folder, now, prices)} of {len(filings)}")
+        lines += [" ".join(f"{k}={v}" for k, v in r.items() if v != "") for r in read_results(folder)]
+        return "\n".join(lines + [status(folder, now.date())])
+
+
 def main(args: list[str]) -> None:
     now = datetime.now(timezone.utc)
     if args == ["check-sec"]:
@@ -469,6 +487,9 @@ def main(args: list[str]) -> None:
         if "KO" not in lendable:
             raise SystemExit("the list of shares that can be borrowed doesn't look right")
         print("prices work, latest day", days[-1], "| easy to borrow:", len(lendable))
+        return
+    if len(args) == 2 and args[0] == "rehearse":
+        print(rehearse(date.fromisoformat(args[1]), now, Sec(), Prices()))
         return
     if len(args) == 2 and args[0] == "nightly":
         folder, prices = Path(args[1]), Prices()
